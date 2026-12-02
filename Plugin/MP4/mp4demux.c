@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
-#include <limits.h>     // LONG_MAX
+#include <stdint.h>     // int64_t
 #include <sys/types.h>  // struct stat
 #include <sys/stat.h>   // fstat       - for file size
 
@@ -34,15 +34,34 @@ typedef enum {BOX_ATOM, BOX_OD} mp4d_boxtype_t;
 /*      File input (non-portable) stuff                                 */
 /************************************************************************/
 
+// Windows keeps long, off_t and struct stat at 32 bits, so files over 2GB need the 64-bit variants.
+// Elsewhere off_t is 64 bits when _FILE_OFFSET_BITS is 64.
+#ifdef _WIN32
+typedef int64_t mp4d_off_t;
+#   define MP4D_OFF_MAX INT64_MAX
+static int mp4d_fseek(FILE * f, mp4d_off_t offset, int origin)
+{
+    return _fseeki64(f, offset, origin);
+}
+#else
+typedef off_t mp4d_off_t;
+#   define MP4D_OFF_MAX ((off_t)(((uint64_t)1 << (sizeof(off_t) * 8 - 1)) - 1))
+static int mp4d_fseek(FILE * f, mp4d_off_t offset, int origin)
+{
+    return fseeko(f, offset, origin);
+}
+#endif
+
 /**
 *   Return 64-bit file size in most portable way
 */
-static off_t mp4d_fsize(FILE * f) 
+static int64_t mp4d_fsize(FILE * f)
 {
-    struct stat st;
-#ifdef _MSC_VER
-    if (fstat(_fileno(f), &st) == 0)
+#ifdef _WIN32
+    struct _stat64 st;
+    if (_fstat64(_fileno(f), &st) == 0)
 #else
+    struct stat st;
     if (fstat(fileno(f), &st) == 0)
 #endif
     {
@@ -96,8 +115,8 @@ static void mp4d_skip_bytes(FILE * f, mp4d_size_t skip, int * eof_flag)
 {
     while (skip > 0)
     {
-        long lpos = (long)(skip < (mp4d_size_t)LONG_MAX ? skip : LONG_MAX);
-        if (fseek(f, lpos, SEEK_CUR))
+        mp4d_off_t lpos = (mp4d_off_t)(skip < (mp4d_size_t)MP4D_OFF_MAX ? skip : (mp4d_size_t)MP4D_OFF_MAX);
+        if (mp4d_fseek(f, lpos, SEEK_CUR))
         {
             *eof_flag = 1;
             return;
@@ -155,7 +174,7 @@ int MP4D__open(MP4D_demux_t * mp4, FILE * f)
 
     } stack[MP4D_MAX_CHUNKS_DEPTH];
 
-    off_t file_size = mp4d_fsize(f);
+    int64_t file_size = mp4d_fsize(f);
     int eof_flag = 0;
     unsigned i;
     MP4D_track_t * tr = NULL;
@@ -711,7 +730,7 @@ int MP4D__open(MP4D_demux_t * mp4, FILE * f)
         // if box is not envelope, just skip it
         if (i == sizeof(g_envelope_box)/sizeof(g_envelope_box[0]))
         {
-            if (payload_bytes > file_size)
+            if (file_size >= 0 && payload_bytes > (mp4d_size_t)file_size)
             {
                 eof_flag = 1;
             }

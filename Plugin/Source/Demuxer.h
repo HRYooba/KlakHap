@@ -78,7 +78,7 @@ namespace KlakHap
 
             // Read to a temporary buffer.
             uint8_t temp;
-            fseek(file_, (long)offs + 3, SEEK_SET);
+            Seek(offs + 3);
             fread(&temp, 1, 1, file_);
 
             return temp;
@@ -91,11 +91,7 @@ namespace KlakHap
             auto inOffs = MP4D__frame_offset(&demux_, 0, index, &inSize, &timestamp, &duration);
 
             // Frame data read
-        #if defined(_WIN32)
-            _fseeki64(file_, inOffs, SEEK_SET);
-        #else
-            fseek(file_, inOffs, SEEK_SET);
-        #endif
+            Seek(inOffs);
             buffer.storage.resize(inSize);
             fread(buffer.storage.data(), inSize, 1, file_);
         }
@@ -103,6 +99,20 @@ namespace KlakHap
         #pragma endregion
 
     private:
+
+        #pragma region Private methods
+
+        // Offsets past 2GB need a 64-bit seek (long is 32 bits on Windows).
+        void Seek(mp4d_size_t offset)
+        {
+        #if defined(_WIN32)
+            _fseeki64(file_, (int64_t)offset, SEEK_SET);
+        #else
+            fseeko(file_, (off_t)offset, SEEK_SET);
+        #endif
+        }
+
+        #pragma endregion
 
         #pragma region Private members
 

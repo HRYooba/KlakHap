@@ -60,7 +60,8 @@ endif
 # Compiler/linker options
 #
 
-CPPFLAGS += -ISnappy -IHap -IMP4 -IUnity
+# fseeko / ftello / fstat use 64-bit offsets on 32-bit-off_t platforms
+CPPFLAGS += -ISnappy -IHap -IMP4 -IUnity -D_FILE_OFFSET_BITS=64
 CFLAGS += -O2 -Wall -Wextra -Wno-sign-compare -Wno-implicit-fallthrough
 CXXFLAGS += -O2 -Wall -Wextra -Wno-unused-parameter -Wno-switch -Wno-unknown-pragmas -std=c++17
 
